@@ -26,6 +26,8 @@ def opt( X, fitR, offsets_m, truth_eph, fields, verbose=True ):
 def fit_ephemeris( ephemeris : np.array, init_tle : tle_fitter, fields = None ):
     L1,L2  = init_tle.generateLines()
     new    = tle_fitter().parseLines( L1, L2 ) 
+    if fields is None:
+        fields = new.get_available_field_names()
     tle_jd = julian.datetime_to_julian( new.epoch )
     eph_jd = ephemeris[:,0]
     eph_pv = ephemeris[:,1:]

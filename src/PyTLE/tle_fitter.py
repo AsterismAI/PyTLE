@@ -22,6 +22,7 @@
 # SOFTWARE.
 # ###############################################################################
 
+import copy
 from datetime import datetime, timedelta
 import numpy as np
 import PyTLE
@@ -144,6 +145,9 @@ class tle_fitter( PyTLE.TLE ):
     def to_dict( self ):
         A = self.to_array()
         return { X[0] : A[i] for i,X in enumerate( self.get_map() ) }
+
+    def copy( self ):
+        return copy.deepcopy( self )
 # ------------------------------------------------------------------------------------------------------
 if __name__ == '__main__':
     L1 = '1 43556U 18046C   22321.55519027  .00025005  00000+0  49749-3 0  9993'

@@ -2,36 +2,21 @@ import numpy as np
 
 
 class mapper:
-    '''
-    a mapper class for orbital elements; we want to wrap some values and not wrap others
-        eg. wrap anomaly
-            do not wrap inclination
-    '''
-    def __init__( self, range1 : list, range2 : list, range1_period = None, range2_period = None ):
-        '''
-        if range_period is not input, it defaults to clamping to range
-        '''
-        assert len(range1) == 2
-        assert len(range2) == 2
-        # set the ranges
-        self._range1 = range1
-        self._range2 = range2
+    def __init__(self, range1, range2, range1_period=None, range2_period=None):
+        self.range1 = range1
+        self.range2 = range2
+        self.range1_period = range1_period
+        self.range2_period = range2_period
 
-        if range1_period:
-            self.forward = lambda X: np.interp( X % range1_period, self._range1, self._range2 )
-        else:
-            self.forward = lambda X: np.interp( X, self._range1, self._range2 )
-        
-        if range2_period:
-            self.backward = lambda X: np.interp( X % range2_period, self._range2, self._range1 )
-        else:
-            self.backward = lambda X: np.interp( X, self._range2, self._range1 )
+    def forward(self, X):
+        if self.range1_period:
+            X = X % self.range1_period
+        return np.interp(X, self.range1, self.range2)
 
-    def forward( self, value ):
-        return self.forward( value )
-
-    def backward( self, value ):
-        return self.backward( value )
+    def backward(self, X):
+        if self.range2_period:
+            X = X % self.range2_period
+        return np.interp(X, self.range2, self.range1)
 
 # =====================================================================================================
 if __name__ == "__main__":

@@ -98,7 +98,7 @@ class tle_fitter( PyTLE.TLE ):
         return fmap.forward( getattr( self,field) )
         
     def get_map( self ):
-        if self._type == 0 or self_type == 2: return MAP_T0
+        if self._type == 0 or self._type == 2: return MAP_T0
         if self._type == 4 : return MAP_T4
 
     def name_to_pos( self ):

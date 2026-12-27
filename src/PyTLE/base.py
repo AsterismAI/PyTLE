@@ -74,6 +74,7 @@ class TLE:
         self._argp    = 0.
         self._ma      = 0.
         self._mm      = 0. 
+        self._revnum  = 0
         # type 2
         self._ndot    = 0.
         self._ndotdot = 0.
@@ -184,24 +185,10 @@ class TLE:
         if L1[62] == '4' : 
             return self._parse_type4( L1, L2 )
 
-    def _calculate_apogee_perigee( self, earth_rad = 6378.135):
-        ''' Default value for earth_rad is taken from space-track.
-        space-track : https://www.space-track.org/documentation#/faq
-        Additional references: http://www.satobs.org/seesat/Dec-2002/0197.html
-        [I192G'''
+    def _calculate_apogee_perigee( self, earth_rad = 6378.135 ):
         semi_major = (8681663.653 / self.mean_motion) ** (2.0/3.0)
-        self.perigee = ( semi_major * (1 - self.eccentricity) ) - earth_rad
-        self.apogee =  ( semi_major * (1 + self.eccentricity) ) - earth_rad
-
-    def _calculate_apogee_perigee( self, earth_rad = 6378.135):
-        ''' Default value for earth_rad is taken from space-track.
-        space-track : https://www.space-track.org/documentation#/faq
-        Additional references: http://www.satobs.org/seesat/Dec-2002/0197.html
-        '''
-        semi_major = (8681663.653 / self.mean_motion) ** (2.0/3.0)
-        self._perigee = ( semi_major * (1 - self.eccentricity) ) - earth_rad
-        self._apogee =  ( semi_major * (1 + self.eccentricity) ) - earth_rad
-
+        self._perigee = semi_major * (1 - self.eccentricity) - earth_rad
+        self._apogee  = semi_major * (1 + self.eccentricity) - earth_rad
 
     def fromCOE( self,
                 epoch : datetime,
@@ -229,7 +216,7 @@ class TLE:
         self._mm    = (mm * 86400) / (2 * np.pi)
         self._epoch = epoch
         if bstar : self._bstar = bstar
-        if bterm : self._bterm = bterm
+        if bterm : self._B= bterm
         if agom  : self._agom  = agom
         return self
 
@@ -314,38 +301,34 @@ class TLE:
         self._argp = float(S[34:42])
         self._ma   = float(S[43:51])
         self._mm   = float(S[52:63])
-        
-    def _type0_generateLine1( self ):
-        #1 25544U 98067A   23137.83559306  .00011914  00000-0  21418-3 0  9990
-        L1 = '1 {:5}{:1} {:8} {:14} {} {} {} {} {}0'.format(
-                integer_to_alpha( self._satno ).rjust(5,'0'),
-                self._class[0],
-                self._intld[:8].rjust(8,' '),
-                datetime_to_epochstr( self._epoch ),
-                # "{:09.8f}".format( self._ndot ).ljust(9,' '),
-                generate_ndot( self._ndot) ,
-                generate_expo_format( self._ndotdot),
-                generate_expo_format( self._bstar ),
-                0,  # <--------- TYPE FLAG
-                "{}".format( self._elset ).rjust(4,' ')
-                )
-        return L1
+        self._revnum = int(S[63:68])  # revolution number
 
+    def _type0_generateLine1(self):
+        satno = integer_to_alpha(self._satno).rjust(5, '0')
+        class_ = self._class[0]
+        intld = self._intld[:8].ljust(8, ' ')
+        epoch = datetime_to_epochstr(self._epoch)
+        ndot = generate_ndot(self._ndot)
+        ndotdot = generate_expo_format(self._ndotdot)
+        bstar = generate_expo_format(self._bstar)
+        etype = '0'
+        elset = f'{self._elset % 10000:4d}'
+        L1 = f"1 {satno}{class_} {intld} {epoch} {ndot} {ndotdot} {bstar} {etype} {elset}"
+        checksum = calculate_tle_checksum(L1)
+        return L1 + checksum
+                
     def _type0_generateLine2( self ):
-        #L2='2 12345   9.7332 113.4837 7006332 206.5371  38.9576 01.00149480000003'
-        L2 = '2 {:5} {:8} {:8} {:7} {:8} {:8} {} {}3 '.format(
-                integer_to_alpha( self._satno ).rjust(5,'0'),
-                "{:>8.4f}".format( self._incl )[:8], 
-                "{:>8.4f}".format( self._raan)[:8], 
-                #"{}".format( self._ecc )[2:10],
-                format_ecc( self._ecc ),
-                "{:>8.4f}".format( self._argp)[:8], 
-                "{:>8.4f}".format( self._ma)[:8], 
-                "{:>011.8f}".format( self._mm)[:12], 
-                "{:04d}".format( self._elset)[:4]
-                )
-        return L2
-
+        L2 = '2 {:5} {:8} {:8} {:7} {:8} {:8} {:11}{:5}'.format(
+            integer_to_alpha(self._satno).rjust(5, '0'),
+            f"{self._incl:8.4f}",
+            f"{self._raan:8.4f}",
+            format_ecc(self._ecc),
+            f"{self._argp:8.4f}",
+            f"{self._ma:8.4f}",
+            f"{self._mm:011.8f}",
+            f"{self._revnum % 100000:05d}",
+        )
+        return L2 + calculate_tle_checksum(L2)
 
     def _parse_type4( self, L1, L2 ):
         self._type4_parseLine1( L1 )
@@ -372,40 +355,33 @@ class TLE:
         self._argp = float(S[34:42])
         self._ma   = float(S[43:51])
         self._mm   = float(S[52:63])
+        self._revnum = int(S[63:68])           
         
     def _type4_generateLine1( self ):
-        #L1='1 12345U xyzzyz   23038.45547454 +.00000000 +46171+0 +33000-1 4 99992'
-        L1 = '1 {:5}{:1} {:8} {:14} +.00000000 {} {} 4 {}'.format(
-                integer_to_alpha( self._satno ).rjust(5,'0'),
-                self._class[0],
-                self._intld[:8].rjust(8,' '),
-                datetime_to_epochstr( self._epoch ),
-                generate_expo_format( self._agom ),
-                generate_expo_format( self._B ),
-                "{:d}".format( self._elset).rjust(4,'0')[-4:]
-                 )
-
-        checksum = calculate_tle_checksum( L1 )
-        L1 += checksum
-        return L1
+        satno  = integer_to_alpha( self._satno ).rjust(5, '0')
+        class_ = self._class[0]
+        intld  = self._intld[:8].ljust(8, ' ')
+        epoch  = datetime_to_epochstr( self._epoch )
+        ndot_f = '+.00000000'
+        agom_f = generate_expo_format( self._agom, plus_for_positive=True )
+        b_f    = generate_expo_format( self._B,    plus_for_positive=True )
+        elset  = f'{self._elset % 10000:4d}'
+        L1 = (f'1 {satno}{class_} {intld} {epoch} '
+              f'{ndot_f} {agom_f} {b_f} 4 {elset}')
+        return L1 + calculate_tle_checksum( L1 )
 
     def _type4_generateLine2( self ):
-        #L2='2 12345   9.7332 113.4837 7006332 206.5371  38.9576 01.00149480000003'
-        L2 = '2 {:5} {:8} {:8} {:7} {:8} {:8} {} {}'.format(
-                integer_to_alpha( self._satno ).rjust(5,'0'),
-                "{:>8.4f}".format( self._incl )[:8], 
-                "{:>8.4f}".format( self._raan)[:8], 
-                #"{}".format( self._ecc )[2:10],
-                format_ecc( self._ecc ),
-                "{:>8.4f}".format( self._argp)[:8], 
-                "{:>8.4f}".format( self._ma)[:8], 
-                "{:>011.8f}".format( self._mm)[:12], 
-                "{:d}".format( self._elset).rjust(4,'0')[-4:]
-                )
-        checksum = calculate_tle_checksum( L2 )
-        L2 += checksum
-        return L2
-
+        L2 = '2 {:5} {:8} {:8} {:7} {:8} {:8} {:11}{:5}'.format(
+            integer_to_alpha(self._satno).rjust(5, '0'),
+            f"{self._incl:8.4f}",
+            f"{self._raan:8.4f}",
+            format_ecc(self._ecc),
+            f"{self._argp:8.4f}",
+            f"{self._ma:8.4f}",
+            f"{self._mm:011.8f}",
+            f"{self._revnum % 100000:05d}",
+        )
+        return L2 + calculate_tle_checksum(L2)
 
 
 # -----------------------------------------------------------------------------------------------------
@@ -413,115 +389,82 @@ def demo():
     from sgp4.io import twoline2rv
     from sgp4.earth_gravity import wgs72
     from sgp4.propagation import sgp4 as sgprop
-    L1='1 12345U xyzzyz   23038.45547454 +.00000000 +46171+0 +33000-1 4 99992'
-    L2='2 12345   9.7332 113.4837 7006332 206.5371  38.9576 01.00149480000003'
-    
-    def printTLE( TLE ):
-        print('\n'.join( TLE.generateLines() ) )
 
-    print('-----------------------------------------------------------------------------------------------------')
-    print('Original TLE')
-    print(L1)
-    print(L2)
-    print('-----------------------------------------------------------------------------------------------------')
+    def banner(title):
+        print('-' * 100)
+        print(title)
+        print('-' * 100)
 
-    print()
-    print('-----------------------------------------------------------------------------------------------------')
-    print('Type 4 testing')
-    print('CODE: test = TLE.parseLines( L1, L2 )')
-    test = TLE().parseLines( L1, L2 )
-    lines = test.generateLines()
-    print('original   ', L1)
-    print('generated  ',lines[0] )
-    print('original   ',L2)
-    print('generated  ',lines[1])
-    
+    def show(label, L1, L2):
+        t = TLE().parseLines(L1, L2)
+        g1, g2 = t.generateLines()
+        print(f'{label}')
+        print(f'  orig L1: {L1}')
+        print(f'  gen  L1: {g1}')
+        print(f'  orig L2: {L2}')
+        print(f'  gen  L2: {g2}')
+        print()
+        return t
 
-    print()
-    print('Setting international designator / note to {}'.format( 'ABC123' ))
-    test.note = 'ABC123'
-    lines = test.generateLines()
-    printTLE( test )
-    
-    print('Setting international designator / note to {}'.format('ABCDEFGHIJKLMNO'))
-    test.note = 'ABCDEFGHIJKLMNO'
-    printTLE( test )
-    
-        
-    print()
-    RAAN = 15000000
-    print('Setting RAAN to {}'.format( RAAN ))
-    test.raan = RAAN
-    printTLE( test )
+    # ------------------------------------------------------------------ type 4
+    banner('Type 4')
+    L1 = '1 12345U xyzzyz   23038.45547454 +.00000000 +46171+0 +33000-1 4 99992'
+    L2 = '2 12345   9.7332 113.4837 7006332 206.5371  38.9576 01.00149480000003'
+    t = show('parse', L1, L2)
 
-    print()
-    AGOM = 10e6
-    print('Setting AGOM to {}'.format(AGOM))
-    test._agom = AGOM
-    printTLE( test )
+    t.note = 'ABC123'
+    print('after note = ABC123:'); print('\n'.join(t.generateLines())); print()
 
+    t.note = 'ABCDEFGHIJKLMNO'
+    print('after note = ABCDEFGHIJKLMNO:'); print('\n'.join(t.generateLines())); print()
 
-    print('-----------------------------------------------------------------------------------------------------')
-    print('Type 0 testing')
-    print('CODE: test = TLE.parseLines( L1, L2 )')
+    t.RAAN = 15_000_000
+    print('after RAAN = 15000000:'); print('\n'.join(t.generateLines())); print()
+
+    t._agom = 10e6
+    print('after _agom = 10e6:'); print('\n'.join(t.generateLines())); print()
+
+    # ------------------------------------------------------------------ type 0
+    banner('Type 0')
     L1 = '1 25544U 98067A   23137.83559306  .00011914  00000-0  21418-3 0  9990'
     L2 = '2 25544  51.6409 118.9691 0006630 359.0829  72.4864 15.50282135397083'
-    test = TLE().parseLines( L1, L2 )
-    lines = test.generateLines()
-    print('original   ', L1)
-    print('generated  ',lines[0] )
-    print('original   ',L2)
-    print('generated  ',lines[1] )
+    t = show('parse', L1, L2)
 
+    t.RAAN = 999_999_999
+    print('after RAAN = 999999999:'); print('\n'.join(t.generateLines())); print()
+
+    t.inclination = 999_999_999
+    print('after inclination = 999999999:'); print('\n'.join(t.generateLines())); print()
+
+    print('internal state:')
+    pprint.pprint(t.__dict__)
     print()
-    print('Setting RAAN to 999999999')
-    test.raan = 999999999
-    lines = test.generateLines()
-    print('original   ', L1)
-    print('generated  ',lines[0] )
-    print('original   ',L2)
-    print('generated  ',lines[1] )
 
-    print()
-    print('Setting inclination to 999999999')
-    test.inclination = 999999999
-    lines = test.generateLines()
-    print('original   ', L1)
-    print('generated  ',lines[0] )
-    print('original   ',L2)
-    print('generated  ',lines[1] )
-
-
-    print()
-    print('Reparsing ORIGINAL and outputting dict')
-    Y = TLE().parseLines( L1, L2 )
-    pprint.pprint(Y.__dict__)
-
-    #X = TLE.fromCOE( datetime.utcnow() ).set_note('fromCOE')
-    now = datetime.now( timezone.utc ).replace( tzinfo=None )
-    X = TLE().fromCOE( now )
+    # ------------------------------------------------------------------ from COE
+    banner('fromCOE')
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    X = TLE().fromCOE(now)
     X.note = 'fromCOE'
-    print('From COE:')
-    print('\n'.join( X.generateLines())) 
+    print('\n'.join(X.generateLines()))
+    print()
 
-    P = [9000,0,0]
-    V = [0,8,0.001]
-    print('\nFrom P: {} V: {}'.format( P, V ))
-    now = datetime.now( timezone.utc ).replace( tzinfo=None )
-    X = TLE().fromPV( now, P, V,
-                        type = 0 )
-                        
-    L1,L2 = X.generateLines()
+    # ------------------------------------------------------------------ from PV
+    banner('fromPV')
+    P = [9000, 0, 0]
+    V = [0, 8, 0.001]
+    X = TLE().fromPV(now, P, V)
+    L1, L2 = X.generateLines()
+    print(f'P = {P}, V = {V}')
     print(L1)
     print(L2)
-    T = twoline2rv(L1,L2,wgs72)
+    T = twoline2rv(L1, L2, wgs72)
+    print('sgp4 at epoch:', sgprop(T, 0))
     print()
-    print('Repropagated to epoch: {}'.format( sgprop(T,0)) )
 
+    # ------------------------------------------------------------------ alpha satno
+    banner('alpha satno')
     X.satno = 339999
     print(X)
-        
-
 # =====================================================================================================
 if __name__ == '__main__':
     demo()

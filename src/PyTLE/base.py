@@ -26,6 +26,9 @@ from datetime import datetime, timedelta, timezone
 import pprint
 from sgp4.ext import rv2coe
 import numpy as np
+import logging
+
+log = logging.getLogger(__name__)
 
 from .alpha import alpha_to_integer, integer_to_alpha
 
@@ -251,17 +254,17 @@ class TLE:
             raise Exception('cannot init an orbit with perfectly zero inclination (velocity[Z] ~ 1e-5km/s minimum)')
 
         try: p, a, ecc, incl, omega, argp, nu, m, arglat, truelon, lonper = rv2coe(P, V, EARTHMU )
-        except Exception as e:
-            print('could not init TLE from P: {} V: {}'.format( P,V ) )
+        except Exception:
+            #print('could not init TLE from P: {} V: {}'.format( P,V ) )
+            log.warning('rv2coe raised for P=%r V=%r', P, V, exc_info=True)
             return None
-            # return TLE.fromCOE( epoch, type=type, satno=satno )
 
         # rv2coe in sgp4 returns > 999999 to indicate undefined or infinite... (see code)
         if any( (X > 999999. for X in [p,a,ecc,incl,omega,argp,nu,m] ) ):
-            print('rv2coe returned undefined (> 999999) value')
-            print([p,a,ecc,incl,omega,argp,nu,m] )
+            log.warning('rv2coe returned undefined (>99999) value')
+            #print('rv2coe returned undefined (> 999999) value')
+            #print([p,a,ecc,incl,omega,argp,nu,m] )
             return None
-            return TLE.fromCOE( epoch , type=type)
 
         # a = 7000, ecc = 1e-10, incl = 1e-3, argp = 0, raan = 0, mean_anomaly = 0,
         return self.fromCOE( 
